@@ -1,13 +1,23 @@
 # local-llm-chat
 
-A small Rust CLI for chatting with a local LLM through llama.cpp or Ollama.
+A small Rust CLI for chatting with a local LLM through llama.cpp.
 
 **Work in progress:** the program reads its flags, but does not talk to the model yet.
 
 ## Usage
 
+Start the llama.cpp server in one terminal. It loads the model that the chat asks for:
+
 ```sh
-cargo run -- --url http://localhost:8099 --model gemma-4-e2b
+llama-server --port 8099 -c 8192 --models-max 1
 ```
 
-Both flags are optional, and the values above are the defaults. Run `cargo run -- --help` to list them.
+Run the chat in another terminal:
+
+```sh
+cargo run -- --model unsloth/gemma-4-E2B-it-GGUF:Q4_K_M
+```
+
+The model must already be downloaded. To download one, run `llama-server -hf <user>/<model>:<tag>` once, then restart the server.
+
+Run `cargo run -- --help` to see all flags and their defaults.
