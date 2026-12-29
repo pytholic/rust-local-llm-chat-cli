@@ -1,7 +1,10 @@
 //! Terminal chat with a local language model.
 
 use clap::Parser;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// The line that ends a response stream.
+const DONE_LINE: &str = "data: [DONE]";
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -27,16 +30,41 @@ enum Role {
     Assistant,
 }
 
+#[derive(Debug, PartialEq)]
+enum StreamEvent {
+    Text(String),
+    Done,
+    Skip,
+}
+
+/// The new part of the answer.
+#[derive(Deserialize, Debug)]
+struct Delta {
+    /// New answer text. Can be null or missing.
+    content: Option<String>,
+}
+
+/// One entry of the `choices` list.
+#[derive(Deserialize, Debug)]
+struct Choice {
+    delta: Delta,
+}
+
+/// The JSON of one stream line, e.g. `{"choices":[{"delta":{"content":"Hi"}}]}`
+#[derive(Deserialize, Debug)]
+struct Chunk {
+    choices: Vec<Choice>,
+}
+
 /// Runs the chat program.
 fn main() {
+    // TODO: send the chat to the server.
     let args = Args::parse();
     println!("Starting chat with model: {}", args.model);
     println!("Using server URL: {}", args.url);
-
-    // Here you would add the logic to connect to the local language model server
-    // and handle the chat interactions.
 }
 
+/// Builds the request body for a streamed chat completion.
 fn build_request(model: &str, history: &[Message]) -> serde_json::Value {
     serde_json::json!({
         "model": model,
@@ -44,6 +72,30 @@ fn build_request(model: &str, history: &[Message]) -> serde_json::Value {
         "stream": true,
         "reasoning_effort": "none"
     })
+}
+
+/// Turns one line of the response stream into an event.
+fn parse_stream_line(line: &str) -> Result<StreamEvent, serde_json::Error> {
+    match line {
+        "" => Ok(StreamEvent::Skip),
+        DONE_LINE => Ok(StreamEvent::Done),
+        _ => {
+            // Only `data:` lines carry JSON; skip others, such as pings.
+            let Some(json_str) = line.strip_prefix("data: ") else {
+                return Ok(StreamEvent::Skip);
+            };
+            let chunk: Chunk = serde_json::from_str(json_str)?;
+
+            let first_choice = chunk.choices.first();
+            match first_choice {
+                Some(choice) => match &choice.delta.content {
+                    Some(content) => Ok(StreamEvent::Text(content.clone())),
+                    None => Ok(StreamEvent::Skip),
+                },
+                None => Ok(StreamEvent::Skip),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -70,5 +122,37 @@ mod tests {
                 { "role": "assistant", "content": "Hi there!" }
             ])
         );
+    }
+
+    #[test]
+    fn parse_stream_line_handles_non_generation_lines() {
+        assert_eq!(parse_stream_line("").unwrap(), StreamEvent::Skip);
+        assert_eq!(parse_stream_line(": ping").unwrap(), StreamEvent::Skip);
+        assert_eq!(
+            parse_stream_line("data: [DONE]").unwrap(),
+            StreamEvent::Done
+        );
+    }
+
+    #[test]
+    fn parse_stream_line_returns_content_as_text() {
+        let line = r#"data: {"choices":[{"delta":{"content":"Hello"}}]}"#;
+        assert_eq!(
+            parse_stream_line(line).unwrap(),
+            StreamEvent::Text("Hello".to_string())
+        );
+    }
+
+    #[test]
+    fn parse_stream_line_skips_chunks_without_content() {
+        let null_content = r#"data: {"choices":[{"delta":{"content":null}}]}"#;
+        let empty_delta = r#"data: {"choices":[{"delta":{}}]}"#;
+        assert_eq!(parse_stream_line(null_content).unwrap(), StreamEvent::Skip);
+        assert_eq!(parse_stream_line(empty_delta).unwrap(), StreamEvent::Skip);
+    }
+
+    #[test]
+    fn parse_stream_line_rejects_bad_json() {
+        assert!(parse_stream_line("data: {oops").is_err());
     }
 }
