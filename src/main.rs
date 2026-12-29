@@ -15,8 +15,16 @@ struct Args {
 
 #[derive(Serialize, Debug)]
 struct Message {
-    role: String,
+    role: Role,
     content: String,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    System,
+    User,
+    Assistant,
 }
 
 /// Runs the chat program.
@@ -46,11 +54,11 @@ mod tests {
     fn request_keeps_message_order_and_roles() {
         let history = [
             Message {
-                role: "user".to_string(),
+                role: Role::User,
                 content: "Hello".to_string(),
             },
             Message {
-                role: "assistant".to_string(),
+                role: Role::Assistant,
                 content: "Hi there!".to_string(),
             },
         ];
