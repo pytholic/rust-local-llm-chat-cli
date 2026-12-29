@@ -1,4 +1,25 @@
 //! Terminal chat with a local language model.
+//!
+//! JSON exchanged with `llama-server` at `POST /v1/chat/completions`,
+//! with unused response fields removed.
+//!
+//! Request:
+//!
+//! ```text
+//! {"model": "unsloth/gemma-4-E2B-it-GGUF:Q4_K_M",
+//!  "messages": [{"role": "user", "content": "Say hi"}],
+//!  "stream": true,
+//!  "reasoning_effort": "none"}
+//! ```
+//!
+//! Response stream, with a blank line after each event:
+//!
+//! ```text
+//! data: {"choices":[{"delta":{"role":"assistant","content":null}}]}
+//! data: {"choices":[{"delta":{"content":"Hi"}}]}
+//! data: {"choices":[{"finish_reason":"stop","delta":{}}]}
+//! data: [DONE]
+//! ```
 
 use clap::Parser;
 use serde::{Deserialize, Serialize};
@@ -50,7 +71,7 @@ struct Choice {
     delta: Delta,
 }
 
-/// The JSON of one stream line, e.g. `{"choices":[{"delta":{"content":"Hi"}}]}`
+/// The JSON of one stream line.
 #[derive(Deserialize, Debug)]
 struct Chunk {
     choices: Vec<Choice>,
