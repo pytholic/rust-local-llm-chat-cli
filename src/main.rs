@@ -23,9 +23,12 @@
 
 use clap::Parser;
 use serde::{Deserialize, Serialize};
+use std::error::Error;
+use std::io::{self, BufRead, Write}; // Write gives you flush()
 
 /// The line that ends a response stream.
 const DONE_LINE: &str = "data: [DONE]";
+const INCOMPLETE_STR_ERROR_MSG: &str = "Stream ended without a [DONE] line";
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -93,6 +96,28 @@ fn build_request(model: &str, history: &[Message]) -> serde_json::Value {
         "stream": true,
         "reasoning_effort": "none"
     })
+}
+
+/// Prints a streamed answer and returns its full text.
+///
+/// # Errors
+///
+/// Returns any kind of error (`Box<dyn Error>`): reading, parsing or printing
+/// can fail, and the stream can end before `[DONE]`.
+fn read_answer(reader: impl BufRead) -> Result<String, Box<dyn Error>> {
+    let mut answer = String::new();
+    for line in reader.lines() {
+        match parse_stream_line(&line?)? {
+            StreamEvent::Text(text) => {
+                print!("{text}");
+                io::stdout().flush()?;
+                answer.push_str(&text)
+            }
+            StreamEvent::Done => return Ok(answer),
+            StreamEvent::Skip => {}
+        }
+    }
+    Err(INCOMPLETE_STR_ERROR_MSG.into())
 }
 
 /// Turns one line of the response stream into an event.
@@ -175,5 +200,28 @@ mod tests {
     #[test]
     fn parse_stream_line_rejects_bad_json() {
         assert!(parse_stream_line("data: {oops").is_err());
+    }
+
+    #[test]
+    fn read_answer_joins_text_events() {
+        let input = concat!(
+            r#"data: {"choices":[{"delta":{"content":"Hel"}}]}"#,
+            "\n\n",
+            r#"data: {"choices":[{"delta":{"content":"lo"}}]}"#,
+            "\n\n",
+            "data: [DONE]\n\n",
+        );
+        let answer = read_answer(input.as_bytes()).unwrap();
+        assert_eq!(answer, "Hello");
+    }
+
+    #[test]
+    fn read_answer_fails_without_done() {
+        let input = concat!(
+            r#"data: {"choices":[{"delta":{"content":"Hello"}}]}"#,
+            "\n\n",
+        );
+        let error = read_answer(input.as_bytes()).unwrap_err();
+        assert_eq!(error.to_string(), INCOMPLETE_STR_ERROR_MSG);
     }
 }
