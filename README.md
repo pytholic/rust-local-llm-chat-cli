@@ -2,7 +2,7 @@
 
 A small Rust CLI for chatting with a local LLM through llama.cpp.
 
-**Work in progress:** the program reads its flags, but does not talk to the model yet.
+**Work in progress:** the program sends one fixed message and streams the answer. You can't type your own messages yet.
 
 ## Usage
 
