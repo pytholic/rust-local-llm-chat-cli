@@ -24,7 +24,7 @@
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use std::error::Error;
-use std::io::{self, BufRead, Write}; // Write gives you flush()
+use std::io::{self, BufRead, BufReader, Write}; // Write gives you flush()
 
 /// The line that ends a response stream.
 const DONE_LINE: &str = "data: [DONE]";
@@ -81,11 +81,34 @@ struct Chunk {
 }
 
 /// Runs the chat program.
-fn main() {
-    // TODO: send the chat to the server.
+fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
     println!("Starting chat with model: {}", args.model);
     println!("Using server URL: {}", args.url);
+
+    let client = reqwest::blocking::Client::builder().timeout(None).build()?;
+
+    let history = vec![
+        Message {
+            role: Role::System,
+            content: "You are a helpful assistant.".to_string(),
+        },
+        Message {
+            role: Role::User,
+            content: "Say hi".to_string(),
+        },
+    ];
+
+    let body = build_request(&args.model, &history);
+    let res = client
+        .post(format!("{}/v1/chat/completions", args.url))
+        .json(&body)
+        .send()?;
+
+    let reader = BufReader::new(res);
+    read_answer(reader)?;
+
+    Ok(())
 }
 
 /// Builds the request body for a streamed chat completion.
