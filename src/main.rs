@@ -61,6 +61,13 @@ enum StreamEvent {
     Skip,
 }
 
+#[derive(Debug, PartialEq)]
+enum UserInput {
+    Text(String),
+    Exit,
+    Empty,
+}
+
 /// The new part of the answer.
 #[derive(Deserialize, Debug)]
 struct Delta {
@@ -88,16 +95,33 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let client = reqwest::blocking::Client::builder().timeout(None).build()?;
 
-    let history = vec![
-        Message {
-            role: Role::System,
-            content: "You are a helpful assistant.".to_string(),
-        },
-        Message {
-            role: Role::User,
-            content: "Say hi".to_string(),
-        },
-    ];
+    let mut history = vec![Message {
+        role: Role::System,
+        content: "You are a helpful assistant.".to_string(),
+    }];
+
+    print!("> ");
+    io::stdout().flush()?;
+
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+
+    match parse_user_input(&line) {
+        UserInput::Exit => {
+            println!("Exiting chat.");
+            return Ok(());
+        }
+        UserInput::Empty => {
+            println!("No input provided. Exiting chat.");
+            return Ok(());
+        }
+        UserInput::Text(user_text) => {
+            history.push(Message {
+                role: Role::User,
+                content: user_text,
+            });
+        }
+    }
 
     let body = build_request(&args.model, &history);
     let res = client
@@ -107,6 +131,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let reader = BufReader::new(res);
     read_answer(reader)?;
+    println!("\nChat completed.");
 
     Ok(())
 }
@@ -164,6 +189,14 @@ fn parse_stream_line(line: &str) -> Result<StreamEvent, serde_json::Error> {
                 None => Ok(StreamEvent::Skip),
             }
         }
+    }
+}
+
+fn parse_user_input(line: &str) -> UserInput {
+    match line.trim() {
+        "" => UserInput::Empty,
+        "/exit" => UserInput::Exit,
+        text => UserInput::Text(text.to_string()),
     }
 }
 
@@ -246,5 +279,12 @@ mod tests {
         );
         let error = read_answer(input.as_bytes()).unwrap_err();
         assert_eq!(error.to_string(), INCOMPLETE_STR_ERROR_MSG);
+    }
+
+    #[test]
+    fn parse_user_input_recognizes_exit_empty_and_text() {
+        assert_eq!(parse_user_input("   "), UserInput::Empty);
+        assert_eq!(parse_user_input("/exit\n"), UserInput::Exit);
+        assert_eq!(parse_user_input("hi\n"), UserInput::Text("hi".to_string()));
     }
 }
