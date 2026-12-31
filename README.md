@@ -2,7 +2,7 @@
 
 A small Rust CLI for chatting with a local LLM through llama.cpp.
 
-**Work in progress:** the program sends one fixed message and streams the answer. You can't type your own messages yet.
+**Work in progress:** you can chat with the model, which streams its answers and remembers the conversation. Type `/exit` or press Ctrl-D to quit.
 
 ## Usage
 
