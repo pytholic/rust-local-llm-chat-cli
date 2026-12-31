@@ -271,6 +271,8 @@ mod tests {
                 { "role": "assistant", "content": "Hi there!" }
             ])
         );
+        assert_eq!(request["stream"], true);
+        assert_eq!(request["reasoning_effort"], "none");
     }
 
     #[test]
@@ -344,5 +346,11 @@ mod tests {
     #[test]
     fn server_error_message_keeps_non_json_body() {
         assert_eq!(server_error_message("not json"), "not json");
+    }
+
+    #[test]
+    fn server_error_message_keeps_json_without_error_field() {
+        let body = r#"{"message":"Loading model"}"#;
+        assert_eq!(server_error_message(body), body);
     }
 }
