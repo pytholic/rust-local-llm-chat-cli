@@ -87,9 +87,17 @@ struct Chunk {
     choices: Vec<Choice>,
 }
 
-/// Runs the chat program.
-fn main() -> Result<(), Box<dyn Error>> {
+/// Runs the chat program and reports any error.
+fn main() {
     let args = Args::parse();
+    if let Err(error) = run(&args) {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
+}
+
+/// Chats with the model until the user quits.
+fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     println!("Starting chat with model: {}", args.model);
     println!("Using server URL: {}", args.url);
 
@@ -123,13 +131,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         let body = build_request(&args.model, &history);
-        let res = client
+        let res = match client
             .post(format!("{}/v1/chat/completions", args.url))
             .json(&body)
-            .send()?;
+            .send()
+        {
+            Ok(res) => res,
+            Err(error) if error.is_connect() => {
+                return Err(format!("cannot reach the server at {}", args.url).into());
+            }
+            Err(error) => return Err(error.into()),
+        };
 
-        if !res.status().is_success() {
-            return Err(format!("Request failed with status: {}", res.status()).into());
+        let status = res.status();
+        if !status.is_success() {
+            let body = res.text()?;
+            let message = server_error_message(&body);
+            return Err(format!("server: {message}").into());
         }
 
         let reader = BufReader::new(res);
@@ -208,6 +226,24 @@ fn parse_user_input(line: &str) -> UserInput {
         "" => UserInput::Empty,
         "/exit" => UserInput::Exit,
         text => UserInput::Text(text.to_string()),
+    }
+}
+
+/// Returns the message in a server error body, or the body unchanged.
+fn server_error_message(body: &str) -> String {
+    #[derive(Deserialize)]
+    struct ErrorResponse {
+        error: ServerError,
+    }
+
+    #[derive(Deserialize)]
+    struct ServerError {
+        message: String,
+    }
+
+    match serde_json::from_str::<ErrorResponse>(body) {
+        Ok(err_response) => err_response.error.message,
+        Err(_) => body.to_string(),
     }
 }
 
@@ -297,5 +333,16 @@ mod tests {
         assert_eq!(parse_user_input("   "), UserInput::Empty);
         assert_eq!(parse_user_input("/exit\n"), UserInput::Exit);
         assert_eq!(parse_user_input("hi\n"), UserInput::Text("hi".to_string()));
+    }
+
+    #[test]
+    fn server_error_message_returns_error_text() {
+        let body = r#"{"error":{"message":"Loading model","type":"unavailable_error","code":503}}"#;
+        assert_eq!(server_error_message(body), "Loading model");
+    }
+
+    #[test]
+    fn server_error_message_keeps_non_json_body() {
+        assert_eq!(server_error_message("not json"), "not json");
     }
 }
