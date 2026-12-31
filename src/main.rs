@@ -100,39 +100,50 @@ fn main() -> Result<(), Box<dyn Error>> {
         content: "You are a helpful assistant.".to_string(),
     }];
 
-    print!("> ");
-    io::stdout().flush()?;
+    println!("Chat started. Type /exit or press Ctrl-D to quit.");
 
-    let mut line = String::new();
-    io::stdin().read_line(&mut line)?;
+    loop {
+        print!("> ");
+        io::stdout().flush()?;
 
-    match parse_user_input(&line) {
-        UserInput::Exit => {
-            println!("Exiting chat.");
-            return Ok(());
+        let mut line = String::new();
+        if io::stdin().read_line(&mut line)? == 0 {
+            break;
         }
-        UserInput::Empty => {
-            println!("No input provided. Exiting chat.");
-            return Ok(());
+
+        match parse_user_input(&line) {
+            UserInput::Exit => break,
+            UserInput::Empty => continue,
+            UserInput::Text(user_text) => {
+                history.push(Message {
+                    role: Role::User,
+                    content: user_text,
+                });
+            }
         }
-        UserInput::Text(user_text) => {
-            history.push(Message {
-                role: Role::User,
-                content: user_text,
-            });
+
+        let body = build_request(&args.model, &history);
+        let res = client
+            .post(format!("{}/v1/chat/completions", args.url))
+            .json(&body)
+            .send()?;
+
+        if !res.status().is_success() {
+            return Err(format!("Request failed with status: {}", res.status()).into());
         }
+
+        let reader = BufReader::new(res);
+        let answer = read_answer(reader)?;
+        println!();
+
+        // Add the assistant's answer to the history for context in future messages.
+        history.push(Message {
+            role: Role::Assistant,
+            content: answer,
+        });
     }
 
-    let body = build_request(&args.model, &history);
-    let res = client
-        .post(format!("{}/v1/chat/completions", args.url))
-        .json(&body)
-        .send()?;
-
-    let reader = BufReader::new(res);
-    read_answer(reader)?;
-    println!("\nChat completed.");
-
+    println!("\nGoodbye!");
     Ok(())
 }
 
